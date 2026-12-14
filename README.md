@@ -1,6 +1,6 @@
 # OnePlus 12 内核 GitHub 云编译（Droidspaces + NTsync）
 
-在 GitHub Actions 托管 runner 上编 OnePlus 开源内核（`OnePlusOSS/kernel_manifest`），产物回传 artifact。
+在 GitHub Actions 托管 runner 上编 OnePlus 开源内核，产物回传 artifact。
 源码在 runner 上临时 `repo sync`（约 12 GB），跑完即销毁。
 
 ## 当前配置
@@ -8,14 +8,17 @@
 | 项 | 值 |
 |---|---|
 | 机型 | OnePlus 12（PJD110 / OP5929L1），OOS 15.0.0.860(CN01) |
+| manifest | `hanyu14421/kernel_manifest`（fork，三个内核项目指向自己）|
 | 源码 | `oneplus/sm8650` + `oneplus_12_v.xml`，内核 6.1.118，clang r487747c |
 | 补丁 | Droidspaces 官方补丁集（钉 commit `dc0f76b`）|
 | 配置 | 21 项，见 `config/fragment.config` |
 | 目标 defconfig | `msm-kernel/arch/arm64/configs/vendor/pineapple_GKI.config` |
 
+fork 布局与“改了代码怎么进 CI”见 `docs/fork.md`。
+
 ## 补丁（自动拉取，不在仓库里存副本）
 
-`scripts/fetch-patches.sh` 从 [Goldzxcbug/Droidspaces_Kernel_patch](https://github.com/Goldzxcbug/Droidspaces_Kernel_patch) 按钉死 SHA 取 6 个补丁：
+`scripts/fetch-patches.sh` 从 Goldzxcbug/Droidspaces_Kernel_patch 按钉死 SHA 取 6 个补丁：
 
 | 文件 | 作用 |
 |---|---|
@@ -33,6 +36,7 @@
 1. **fragment（常用）**：编辑 `config/fragment.config`，一行一个 `CONFIG_XXX=y`
 2. **整份 defconfig**：放成 `config/defconfig.arm64`，直接覆盖目标文件
 3. **自己的补丁**：放 `patches/*.patch`（相对仓库根、带 `a/ b/` 前缀）
+4. **直接改源码**：在 fork 里改并推分支，再改 fork manifest 的 revision
 
 改完 push 就会自动触发；也可在 Actions 页手动 Run workflow。
 
