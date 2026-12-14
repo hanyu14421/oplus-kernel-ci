@@ -140,3 +140,14 @@ fi
 
 log "最终要生效的自定义项:"
 grep -E '^\s*(CONFIG_|# CONFIG_)' "$FRAGMENT" | sed 's/^/  /'
+
+# ---------- 5. 钉死 scmversion ----------
+# fragment 里的 CONFIG_LOCALVERSION 要生效且不被追加，必须有一个**存在但为空**的 .scmversion：
+#   scripts/setlocalversion 的 scm_version() 先看 .scmversion，读到空串直接返回，
+#   于是不再追加 "-g<当前HEAD>"。
+# 没有这个文件时版本串会变成 "-android14-11-o-g06ac81e30674-ge39bf7032e38"（双尾巴）。
+# kleaf 只在 .scmversion 不存在时才覆盖它，所以建好就不会被冲掉。
+if grep -qE '^CONFIG_LOCALVERSION=' "$FRAGMENT"; then
+  : > "$MSM/.scmversion"
+  log "已建空 .scmversion（抑制 -g<HEAD> 尾巴）"
+fi
