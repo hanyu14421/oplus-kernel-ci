@@ -3,6 +3,10 @@ name: OnePlus Kernel Build
 on:
   workflow_dispatch:
     inputs:
+      manifest_url:
+        description: "manifest 仓库（空=你的 fork；填官方地址可切回上游）"
+        type: string
+        default: ""
       manifest_branch:
         description: "manifest 分支（SoC）"
         type: string
@@ -37,7 +41,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MANIFEST_URL: https://github.com/OnePlusOSS/kernel_manifest
+  MANIFEST_URL: ${{ inputs.manifest_url || 'https://github.com/hanyu14421/kernel_manifest' }}
+  MANIFEST_OFFICIAL: https://github.com/OnePlusOSS/kernel_manifest
   WORKDIR: /mnt/kp
   BRANCH: ${{ inputs.manifest_branch || 'oneplus/sm8650' }}
   MANIFEST_FILE: ${{ inputs.manifest_file || 'oneplus_12_v.xml' }}
@@ -88,6 +93,14 @@ jobs:
                --depth=1 --no-clone-bundle
           repo sync -c -j4 --no-tags --no-clone-bundle --force-sync --optimized-fetch
           du -sh "$WORKDIR" | tail -1
+
+      - name: 校验源码版本（对齐 source.lock）
+        run: |
+          cd "$WORKDIR"
+          bash "$GITHUB_WORKSPACE/scripts/sync-source.sh" --verify "$GITHUB_WORKSPACE/source.lock" || true
+          if [ "$MANIFEST_URL" != "$MANIFEST_OFFICIAL" ]; then
+            echo "提示：本次用 fork manifest，若上面的提交与锁定表不同，说明 fork 分支被改过"
+          fi
 
       - name: 拉取 Droidspaces 补丁（版本钉死）
         run: |
