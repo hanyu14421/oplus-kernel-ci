@@ -32,6 +32,10 @@ abs()  { [ -n "$1" ] && (cd "$(dirname "$1")" 2>/dev/null && echo "$(pwd)/$(base
 [ -d "$KP" ] || die "当前目录没有 $KP/，请先 repo sync 并在工作区根目录执行"
 
 # ---------- 1. 补丁 ----------
+# 注意：Droidspaces 那 7 个补丁已经**提交在源码 fork** 里，这里通常没有补丁可打。
+# 本段只用于临时试验：把 *自己* 的 .patch 丢进 patches/ 或 PATCH_DIR。
+# 应用顺序：先 common（我们真正编译的主体），失败再试 msm-kernel；
+# git apply 默认零容忍，这里退化到 -C1，再退化到 patch(1) -F3。
 PATCH_DIRS=("$HERE/patches")
 if [ -n "$PATCH_DIR" ] && [ "$PATCH_DIR" != "$HERE/patches" ]; then PATCH_DIRS+=("$PATCH_DIR"); fi
 shopt -s nullglob
@@ -39,21 +43,28 @@ patches=()
 for d in "${PATCH_DIRS[@]}"; do patches+=("$d"/*.patch); done
 shopt -u nullglob
 if [ "${#patches[@]}" -eq 0 ]; then
-  log "没有补丁，跳过"
+  log "没有补丁，跳过（Droidspaces 补丁已在源码 fork 中）"
 else
   for p in "${patches[@]}"; do
     log "应用补丁 $(basename "$p")"
     applied=0
-    for repo in "$MSM" "$COMMON"; do
+    for repo in "$COMMON" "$MSM"; do
+      [ -d "$repo" ] || continue
       if git -C "$repo" apply --reverse --check "$p" 2>/dev/null; then
         warn "  已应用过，跳过"; applied=1; break
       fi
       if git -C "$repo" apply --check "$p" 2>/dev/null; then
-        git -C "$repo" apply "$p"
-        log "  -> 应用到 $(basename "$repo")"; applied=1; break
+        git -C "$repo" apply "$p"; applied=1
+      elif git -C "$repo" apply --check -C1 "$p" 2>/dev/null; then
+        warn "  需要放宽上下文，用 -C1"
+        git -C "$repo" apply -C1 "$p"; applied=1
+      elif ( cd "$repo" && patch -p1 -N -F3 --no-backup-if-mismatch < "$p" >/dev/null 2>&1 ); then
+        warn "  git apply 失败，已用 patch -F3 强制落地，请核对 diff"
+        applied=1
       fi
+      [ "$applied" = 1 ] && { log "  -> 应用到 $(basename "$repo")"; break; }
     done
-    [ "$applied" = 1 ] || die "补丁 $(basename "$p") 在 msm-kernel / common 都打不上（路径需相对仓库根，a/ b/ 前缀）"
+    [ "$applied" = 1 ] || die "补丁 $(basename "$p") 在 common / msm-kernel 都打不上（路径需相对仓库根，a/ b/ 前缀）"
   done
 fi
 
