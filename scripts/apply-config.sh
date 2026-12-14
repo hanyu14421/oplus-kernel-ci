@@ -20,7 +20,7 @@ COMMON="$KP/common"
 
 PLATFORM="${PLATFORM:-${1:-}}"
 VARIANT="${VARIANT:-gki}"
-PATCH_DIR="${PATCH_DIR:-$HERE/patches}"
+PATCH_DIR="${PATCH_DIR:-}"   # 可额外指定一个补丁目录（如 CI 里拉下来的 dp-patches）
 FULL_DEFCONFIG="${FULL_DEFCONFIG:-$HERE/config/defconfig.arm64}"
 FRAGMENT="${FRAGMENT:-$HERE/config/fragment.config}"
 
@@ -32,11 +32,14 @@ abs()  { [ -n "$1" ] && (cd "$(dirname "$1")" 2>/dev/null && echo "$(pwd)/$(base
 [ -d "$KP" ] || die "当前目录没有 $KP/，请先 repo sync 并在工作区根目录执行"
 
 # ---------- 1. 补丁 ----------
+PATCH_DIRS=("$HERE/patches")
+if [ -n "$PATCH_DIR" ] && [ "$PATCH_DIR" != "$HERE/patches" ]; then PATCH_DIRS+=("$PATCH_DIR"); fi
 shopt -s nullglob
-patches=("$PATCH_DIR"/*.patch)
+patches=()
+for d in "${PATCH_DIRS[@]}"; do patches+=("$d"/*.patch); done
 shopt -u nullglob
 if [ "${#patches[@]}" -eq 0 ]; then
-  log "patches/ 为空，跳过"
+  log "没有补丁，跳过"
 else
   for p in "${patches[@]}"; do
     log "应用补丁 $(basename "$p")"
