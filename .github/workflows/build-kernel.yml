@@ -29,6 +29,7 @@ on:
     paths:
       - "config/**"
       - "patches/**"
+      - "scripts/**"
       - ".github/workflows/build-kernel.yml"
 
 concurrency:
@@ -81,16 +82,21 @@ jobs:
           git config --global user.name "kernel-ci"
           git config --global user.email "kernel-ci@localhost"
           git config --global --add safe.directory '*'
+          git config --global core.fileMode false
           cd "$WORKDIR"
           repo init -u "$MANIFEST_URL" -b "$BRANCH" -m "$MANIFEST_FILE" \
                --depth=1 --no-clone-bundle
           repo sync -c -j4 --no-tags --no-clone-bundle --force-sync --optimized-fetch
           du -sh "$WORKDIR" | tail -1
 
-      - name: 注入自定义配置
+      - name: 拉取 Droidspaces 补丁（版本钉死）
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/fetch-patches.sh" "$WORKDIR/dp-patches"
+
+      - name: 注入补丁与配置
         run: |
           cd "$WORKDIR"
-          bash "$GITHUB_WORKSPACE/scripts/apply-config.sh"
+          PATCH_DIR="$WORKDIR/dp-patches" bash "$GITHUB_WORKSPACE/scripts/apply-config.sh"
 
       - name: 编译内核
         run: |
@@ -118,7 +124,7 @@ jobs:
           [ -f "$ORIG" ] || { echo "缺少 boot/original_boot.img，无法重打包"; exit 1; }
           NEW=$(ls "$GITHUB_WORKSPACE"/out/boot.img "$GITHUB_WORKSPACE"/out/*boot*.img 2>/dev/null | head -1 || true)
           if [ -z "$NEW" ]; then
-            echo "dist 未产出 boot.img（该流程通常只出 Image+模块），改用 AnyKernel3 或自行 mkbootimg"
+            echo "dist 未产出 boot.img，改用 AnyKernel3 或自行 mkbootimg"
             exit 1
           fi
           cd "$WORKDIR"
@@ -137,7 +143,7 @@ jobs:
           elif [ -n "$GZ" ]; then cp "$GZ" ak3/Image.gz;
           else echo "dist 里没有 Image/Image.gz"; exit 1; fi
           sed -i 's/^do.devicecheck=1/do.devicecheck=0/' ak3/anykernel.sh
-          sed -i "s/^kernel.string=.*/kernel.string=OnePlus ${PLATFORM} ${VARIANT} custom/" ak3/anykernel.sh
+          sed -i "s/^kernel.string=.*/kernel.string=OnePlus ${PLATFORM} ${VARIANT} droidspaces/" ak3/anykernel.sh
           (cd ak3 && zip -r9 "../out/AnyKernel3-${PLATFORM}-${VARIANT}.zip" . -x '*.git*' 'README.md' 'LICENSE')
 
       - name: 上传产物
