@@ -42,7 +42,7 @@ fork 布局与“改了代码怎么进 CI”见 `docs/fork.md`。
 3. **自己的补丁**：放 `patches/*.patch`（相对仓库根、带 `a/ b/` 前缀）
 4. **直接改源码**：在 fork 里改并推分支，再改 fork manifest 的 revision
 
-改完 push 就会自动触发；也可在 Actions 页手动 Run workflow。
+改完在 Actions 页手动 **Run workflow** 触发——本仓库只注册了 `workflow_dispatch`，push 不会自动开始构建。
 
 ## 产物
 
