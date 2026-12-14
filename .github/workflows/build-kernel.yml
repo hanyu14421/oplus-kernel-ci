@@ -1,0 +1,152 @@
+name: OnePlus Kernel Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_branch:
+        description: "manifest 分支（SoC）"
+        type: string
+        default: "oneplus/sm8650"
+      manifest_file:
+        description: "机型 manifest（xml 文件名）"
+        type: string
+        default: "oneplus_12_v.xml"
+      platform:
+        description: "平台代号 pineapple/kalama/waipio/sun/canoe/blair/crow"
+        type: string
+        default: "pineapple"
+      variant:
+        description: "gki=user 发布构建 / consolidate=userdebug"
+        type: choice
+        options: [gki, consolidate]
+        default: gki
+      package:
+        description: "封装方式 images=仅产物 / bootimg=重打包 boot / anykernel=AnyKernel3 zip"
+        type: choice
+        options: [images, bootimg, anykernel]
+        default: images
+  push:
+    paths:
+      - "config/**"
+      - "patches/**"
+      - ".github/workflows/build-kernel.yml"
+
+concurrency:
+  group: kernel-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MANIFEST_URL: https://github.com/OnePlusOSS/kernel_manifest
+  WORKDIR: /mnt/kp
+  BRANCH: ${{ inputs.manifest_branch || 'oneplus/sm8650' }}
+  MANIFEST_FILE: ${{ inputs.manifest_file || 'oneplus_12_v.xml' }}
+  PLATFORM: ${{ inputs.platform || 'pineapple' }}
+  VARIANT: ${{ inputs.variant || 'gki' }}
+  PACKAGE: ${{ inputs.package || 'images' }}
+
+jobs:
+  build:
+    # 公开仓库是 4 vCPU / 16 GB；私有仓库只有 2 vCPU / 8 GB
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: 检出 CI 仓库
+        uses: actions/checkout@v4
+
+      - name: 清理磁盘（仅释放无关键）
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+                      /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h / /mnt
+
+      - name: 安装编译依赖与 repo
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            bc bison build-essential flex libssl-dev libelf-dev \
+            python3 python3-pip zip unzip rsync cpio kmod \
+            device-tree-compiler git-lfs
+          mkdir -p ~/bin
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo
+          chmod +x ~/bin/repo
+          echo "$HOME/bin" >> $GITHUB_PATH
+          python3 --version && ~/bin/repo --version
+
+      - name: 初始化工作区（放在 /mnt）
+        run: |
+          sudo mkdir -p "$WORKDIR"
+          sudo chown -R "$(id -u):$(id -g)" "$WORKDIR"
+          git config --global user.name "kernel-ci"
+          git config --global user.email "kernel-ci@localhost"
+          git config --global --add safe.directory '*'
+          cd "$WORKDIR"
+          repo init -u "$MANIFEST_URL" -b "$BRANCH" -m "$MANIFEST_FILE" \
+               --depth=1 --no-clone-bundle
+          repo sync -c -j4 --no-tags --no-clone-bundle --force-sync --optimized-fetch
+          du -sh "$WORKDIR" | tail -1
+
+      - name: 注入自定义配置
+        run: |
+          cd "$WORKDIR"
+          bash "$GITHUB_WORKSPACE/scripts/apply-config.sh"
+
+      - name: 编译内核
+        run: |
+          cd "$WORKDIR"
+          chmod +x kernel_platform/oplus/build/*.sh kernel_platform/build/*.sh 2>/dev/null || true
+          ./kernel_platform/oplus/build/oplus_build_kernel.sh "$PLATFORM" "$VARIANT" 2>&1 | tee build.log
+          echo "exit=${PIPESTATUS[0]}"
+
+      - name: 收集产物
+        if: success()
+        run: |
+          DIST="$WORKDIR/kernel_platform/out/msm-kernel-${PLATFORM}-${VARIANT}/dist"
+          mkdir -p out out/logs
+          ls -lh "$DIST" || true
+          cp -a "$DIST"/. out/ 2>/dev/null || true
+          cp -a "$WORKDIR"/build.log out/ 2>/dev/null || true
+          cp -a "$WORKDIR"/LOGDIR/. out/logs/ 2>/dev/null || true
+          (cd out && find . -maxdepth 2 -type f -printf '%p %s\n' | sort) || true
+
+      - name: 重打包 boot.img（新 kernel + 原机 ramdisk）
+        if: success() && env.PACKAGE == 'bootimg'
+        run: |
+          set -e
+          ORIG="$GITHUB_WORKSPACE/boot/original_boot.img"
+          [ -f "$ORIG" ] || { echo "缺少 boot/original_boot.img，无法重打包"; exit 1; }
+          NEW=$(ls "$GITHUB_WORKSPACE"/out/boot.img "$GITHUB_WORKSPACE"/out/*boot*.img 2>/dev/null | head -1 || true)
+          if [ -z "$NEW" ]; then
+            echo "dist 未产出 boot.img（该流程通常只出 Image+模块），改用 AnyKernel3 或自行 mkbootimg"
+            exit 1
+          fi
+          cd "$WORKDIR"
+          ./kernel_platform/oplus/build/oplus_build_repack_bootimg.sh \
+            -k "$NEW" -r "$ORIG" -o "$GITHUB_WORKSPACE/out/repack"
+          ls -lh "$GITHUB_WORKSPACE/out/repack"
+
+      - name: 打包 AnyKernel3
+        if: success() && env.PACKAGE == 'anykernel'
+        run: |
+          set -e
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git ak3
+          IMG=$(ls out/Image 2>/dev/null | head -1 || true)
+          GZ=$(ls out/Image.gz 2>/dev/null | head -1 || true)
+          if [ -n "$IMG" ]; then cp "$IMG" ak3/Image;
+          elif [ -n "$GZ" ]; then cp "$GZ" ak3/Image.gz;
+          else echo "dist 里没有 Image/Image.gz"; exit 1; fi
+          sed -i 's/^do.devicecheck=1/do.devicecheck=0/' ak3/anykernel.sh
+          sed -i "s/^kernel.string=.*/kernel.string=OnePlus ${PLATFORM} ${VARIANT} custom/" ak3/anykernel.sh
+          (cd ak3 && zip -r9 "../out/AnyKernel3-${PLATFORM}-${VARIANT}.zip" . -x '*.git*' 'README.md' 'LICENSE')
+
+      - name: 上传产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ env.PLATFORM }}-${{ env.VARIANT }}
+          path: |
+            out/**
+            ${{ env.WORKDIR }}/LOGDIR/**
+          if-no-files-found: warn
+          retention-days: 14
