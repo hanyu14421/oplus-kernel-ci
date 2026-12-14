@@ -29,12 +29,8 @@ on:
         type: choice
         options: [images, bootimg, anykernel]
         default: images
-  push:
-    paths:
-      - "config/**"
-      - "patches/**"
-      - "scripts/**"
-      - ".github/workflows/build-kernel.yml"
+  # 不再注册 push 触发：补丁已提交在源码 fork 里，构建只由手动 Run workflow 发起，
+  # 避免改个 README 就烧一次 4 vCPU runner。
 
 concurrency:
   group: kernel-${{ github.ref }}
@@ -94,22 +90,28 @@ jobs:
           repo sync -c -j4 --no-tags --no-clone-bundle --force-sync --optimized-fetch
           du -sh "$WORKDIR" | tail -1
 
-      - name: 校验源码版本（对齐 source.lock）
+      - name: 校验源码（source.lock + 补丁自检）
         run: |
           cd "$WORKDIR"
           bash "$GITHUB_WORKSPACE/scripts/sync-source.sh" --verify "$GITHUB_WORKSPACE/source.lock" || true
           if [ "$MANIFEST_URL" != "$MANIFEST_OFFICIAL" ]; then
             echo "提示：本次用 fork manifest，若上面的提交与锁定表不同，说明 fork 分支被改过"
           fi
+          echo "--- 确认 7 个补丁是否已经在源码里"
+          git -C kernel_platform/common log --oneline -1
+          grep -c "CGROUP_SUBSYS_COUNT_ACTIVE" kernel_platform/common/include/linux/cgroup-defs.h || {
+            echo "ERROR: common 树里没有 cgroup_limits 补丁，检查 fork 分支是否被回退" >&2
+            exit 1
+          }
+          grep -c "CONFIG_NTSYNC" kernel_platform/common/drivers/misc/Kconfig || {
+            echo "ERROR: common 树里没有 ntsync 补丁" >&2
+            exit 1
+          }
 
-      - name: 拉取 Droidspaces 补丁（版本钉死）
-        run: |
-          bash "$GITHUB_WORKSPACE/scripts/fetch-patches.sh" "$WORKDIR/dp-patches"
-
-      - name: 注入补丁与配置
+      - name: 注入配置（补丁已在源码 fork 里，不再临时打）
         run: |
           cd "$WORKDIR"
-          PATCH_DIR="$WORKDIR/dp-patches" bash "$GITHUB_WORKSPACE/scripts/apply-config.sh"
+          bash "$GITHUB_WORKSPACE/scripts/apply-config.sh"
 
       - name: 编译内核
         run: |
