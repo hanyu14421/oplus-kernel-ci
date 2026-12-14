@@ -6,11 +6,11 @@ manifest_branch=oneplus/sm8650
 manifest_file=oneplus_12_v.xml
 manifest_commit=bf362d8ccad9730190ae038922e886f5c3c7171f
 # project path | commit
-# 注意：kernel_platform/common 指向我们 fork 上的 ffa6723（Droidspaces 补丁 + cctv18 两项移植），
+# 注意：kernel_platform/common 指向我们 fork 上的 1fbaf7be（Droidspaces 补丁 + cctv18 四项移植），
 # 与 OnePlusOSS 上游 d4ebeebda 有意不同；其余项目仍是上游原始提交。
 .|38d50357db2728300a61b6f757f2d3a09651c155
 kernel_platform/build/bazel_common_rules|415b543d5e1d270a22f8c6ae9d848b3560472062
-kernel_platform/common|ffa672325971d5e1da44a67a7ce370593adc5852
+kernel_platform/common|1fbaf7be4e2e54ec9d48e4a0756ef06fa5fd53ea
 kernel_platform/external/bazel-skylib|7fdbc462f5001b7e82f026aa90bd43c494e2a8d8
 kernel_platform/external/dtc|3a8c1bbce993f9143835c7f40eeefcdf948cfaf5
 kernel_platform/external/python/absl-py|e46584edbb247bf79c74c4f105b6fff18234cee8
